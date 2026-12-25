@@ -27,6 +27,9 @@ small{display:block}
 .row{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
 .row>*{flex:1}
 #keys{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+#fin{font-size:2rem;font-weight:800;text-align:center;margin-top:10px;background:var(--card);border-radius:8px}
+#fin:not(:empty){padding:10px}
+#fin small{font-size:1rem;font-weight:400}
 .sel{background:var(--red);color:#fff}
 </style>
 </head>
@@ -46,6 +49,7 @@ Joueur 2</textarea></label>
 <div id="game" class="hide">
 <div>
 <div id="cam"><video id="v" playsinline muted></video><canvas id="c"></canvas></div>
+<div id="fin" aria-live="polite"></div>
 <p id="msg" role="status"></p>
 <button id="cal">Régler la cible</button>
 </div>
@@ -98,6 +102,7 @@ function render(){
     if(mode=='cri')info=Object.entries(p.marks).map(([n,m])=>(n==25?'Bull':n)+' '+['·','/','X','Ⓧ'][m]).join('  ');
     return`<div class="p ${i==turn?'on':''}"><span>${p.name.replace(/</g,'&lt;')}<small>${info}</small></span><b>${big}</b></div>`}).join('');
   $('darts').innerHTML=[0,1,2].map(i=>`<button data-i="${i}">${darts[i]?label(darts[i]):'–'}</button>`).join('');
+  $('fin').innerHTML=hint(s,bust);
   if(over)say(players[win].name+' a gagné !');
   else if(bust)say('Trop de points : volée annulée. Appuyez sur Suivant.');
   else if(darts.length==3)say('Retirez les fléchettes puis appuyez sur Suivant.');
@@ -133,6 +138,27 @@ $('mults').onclick=e=>{if(e.target.dataset.m){mult=+e.target.dataset.m;keys()}};
 $('keys').innerHTML=[...Array(20).keys()].map(i=>`<button data-n="${i+1}">${i+1}</button>`).join('')+'<button data-n="25">Bull</button><button data-n="0">Raté</button>';
 $('keys').onclick=e=>{const n=e.target.dataset.n;if(n===undefined)return;add(+n,+n==25?Math.min(mult,2):+n?mult:1);mult=1;keys()};
 keys();
+
+/* ---------- Aide à la finition ---------- */
+const N=[...Array(20).keys()].map(i=>20-i);
+const T=N.map(n=>['T'+n,3*n]),S=N.map(n=>[''+n,n]),D=N.map(n=>['D'+n,2*n]);
+const FIRST=[...T,...S,['25',25],['Bull',50],...D];
+const DOUBLES=[20,16,18,12,10,8,4,2,1,19,17,15,14,13,11,9,7,6,5,3].map(n=>['D'+n,2*n]).concat([['Bull',50]]);
+function finish(score,left,out){
+  const last=out?DOUBLES:FIRST,end=r=>last.find(d=>d[1]==r);
+  if(score>180||left<1)return null;
+  let d=end(score);if(d)return[d[0]];
+  if(left>1)for(const z of last){const a=FIRST.find(f=>f[1]==score-z[1]);if(a)return[a[0],z[0]]}
+  if(left>2)for(const a of FIRST)for(const b of FIRST){const z=end(score-a[1]-b[1]);if(z)return[a[0],b[0],z[0]]}
+  return null;
+}
+function hint(s,bust){
+  if(!+mode||over)return'';
+  const out=$('dbl').checked,fresh3=bust||darts.length==3; // sinon, fléchettes restantes
+  const p=s[turn],way=finish(p.score,fresh3?3:3-darts.length,out);
+  if(way)return`<small>${fresh3?'Au prochain tour':'Pour finir'}</small>${way.join(' &nbsp; ')}`;
+  return finish(p.score,3,out)?'<small>Pas de finition possible avec les fléchettes restantes</small>':'';
+}
 
 /* ---------- Caméra ---------- */
 const v=$('v'),c=$('c'),x=c.getContext('2d');
