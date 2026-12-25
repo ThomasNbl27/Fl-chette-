@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Fléchettes</title>
+<style>
+:root{color-scheme:light;--bg:#eef1ec;--card:#fff;--ink:#14201a;--red:#c62f2f;--green:#17724a;--line:#c5cec6}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a15;--card:#1b2a22;--ink:#eef4ef;--red:#e2574f;--green:#3fae7a;--line:#385044}}
+*{box-sizing:border-box}
+body{margin:0;padding:calc(12px + env(safe-area-inset-top)) 12px 24px;background:var(--bg);color:var(--ink);font:17px system-ui,sans-serif}
+h1{margin:0 0 12px;border-bottom:6px solid var(--red)}
+button,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:8px;padding:10px}
+.go{background:var(--green);border-color:var(--green);color:#fff;font-weight:700}
+textarea,select{width:100%;margin:4px 0 12px}
+.hide{display:none!important}
+#game{display:grid;gap:12px}
+@media(orientation:landscape){#game{grid-template-columns:1.2fr 1fr;align-items:start}}
+#cam{position:relative;background:#000;min-height:120px}
+video,canvas{display:block;width:100%}
+canvas{position:absolute;top:0;left:0;height:100%}
+.p{display:flex;justify-content:space-between;align-items:center;background:var(--card);padding:6px 12px;margin-bottom:6px;border-left:8px solid var(--line)}
+.p.on{border-color:var(--red)}
+.p b{font-size:2.4rem;font-variant-numeric:tabular-nums}
+small{display:block}
+.row{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+.row>*{flex:1}
+#keys{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.sel{background:var(--red);color:#fff}
+</style>
+</head>
+<body>
+<h1>Fléchettes</h1>
+<div id="setup">
+<label>Joueurs (un par ligne)<textarea id="names" rows="4">Joueur 1
+Joueur 2</textarea></label>
+<label>Jeu<select id="mode">
+<option value="501">501</option><option value="301">301</option><option value="701">701</option>
+<option value="cri">Cricket</option><option value="clock">Tour de l’horloge</option><option value="high">Meilleur score (8 volées)</option>
+</select></label>
+<p><label><input type="checkbox" id="dbl" checked> Finir sur un double (301, 501, 701)</label></p>
+<button class="go" id="start">Commencer</button>
+</div>
+
+<div id="game" class="hide">
+<div>
+<div id="cam"><video id="v" playsinline muted></video><canvas id="c"></canvas></div>
+<p id="msg" role="status"></p>
+<button id="cal">Régler la cible</button>
+</div>
+<div>
+<div id="board"></div>
+<div class="row" id="darts"></div>
+<div class="row"><button class="go" id="next">Suivant</button></div>
+<p>Corriger ou saisir à la main (touchez une fléchette ci-dessus pour l’effacer)</p>
+<div class="row" id="mults"></div>
+<div id="keys"></div>
+<div class="row"><button id="quit">Nouvelle partie</button></div>
+</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const ORDER=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
+let players,mode,turn,round,darts=[],mult=1,over=false;
+
+/* ---------- Règles ---------- */
+const label=d=>!d.n?'Raté':(d.m==3?'T':d.m==2?'D':'')+d.n;
+function fresh(name){return{name,score:+mode||0,marks:{15:0,16:0,17:0,18:0,19:0,20:0,25:0},target:1}}
+function play(){ // état en direct = début de volée + fléchettes
+  const s=structuredClone(players),p=s[turn];let bust=false,win=null;
+  for(const d of darts){
+    const v=d.n*d.m;
+    if(win!==null||bust)break;
+    if(+mode){
+      const r=p.score-v,out=$('dbl').checked;
+      if(r<0||(out&&(r==1||(r==0&&d.m!=2)))){bust=true;p.score=players[turn].score}
+      else{p.score=r;if(!r)win=turn}
+    }else if(mode=='high')p.score+=v;
+    else if(mode=='clock'){
+      if(d.n==(p.target==21?25:p.target)){if(p.target==21)win=turn;p.target++}
+    }else if(d.n in p.marks){
+      for(let i=0;i<d.m;i++){
+        if(p.marks[d.n]<3)p.marks[d.n]++;
+        else if(s.some(o=>o!==p&&o.marks[d.n]<3))p.score+=d.n;
+      }
+      if(Object.values(p.marks).every(m=>m==3)&&s.every(o=>p.score>=o.score))win=turn;
+    }
+  }
+  return{s,bust,win};
+}
+function render(){
+  const{s,bust,win}=play();over=win!==null;
+  $('board').innerHTML=s.map((p,i)=>{
+    let big=p.score,info='';
+    if(mode=='clock')big=p.target>21?'Fini':p.target==21?'Bull':p.target;
+    if(mode=='cri')info=Object.entries(p.marks).map(([n,m])=>(n==25?'Bull':n)+' '+['·','/','X','Ⓧ'][m]).join('  ');
+    return`<div class="p ${i==turn?'on':''}"><span>${p.name.replace(/</g,'&lt;')}<small>${info}</small></span><b>${big}</b></div>`}).join('');
+  $('darts').innerHTML=[0,1,2].map(i=>`<button data-i="${i}">${darts[i]?label(darts[i]):'–'}</button>`).join('');
+  if(over)say(players[win].name+' a gagné !');
+  else if(bust)say('Trop de points : volée annulée. Appuyez sur Suivant.');
+  else if(darts.length==3)say('Retirez les fléchettes puis appuyez sur Suivant.');
+}
+const say=t=>$('msg').textContent=t;
+function add(n,m){if(darts.length<3&&!over&&!play().bust){darts.push({n,m});render()}}
+
+$('darts').onclick=e=>{const i=e.target.dataset.i;if(i!==undefined&&darts[i]){darts.splice(i,1);say('');render()}};
+$('next').onclick=()=>{
+  if(over)return;
+  players=play().s;darts=[];turn=(turn+1)%players.length;
+  if(!turn)round++;
+  if(mode=='high'&&round>8){
+    const best=Math.max(...players.map(p=>p.score));
+    render();over=true;return say('Gagnant : '+players.filter(p=>p.score==best).map(p=>p.name).join(', '));
+  }
+  ref=prev=null;stable=0;say('À '+players[turn].name);render();
+};
+$('start').onclick=()=>{
+  mode=$('mode').value;
+  const n=$('names').value.split('\n').map(x=>x.trim()).filter(Boolean);
+  if(!n.length)return;
+  players=n.map(fresh);turn=0;round=1;darts=[];
+  $('setup').classList.add('hide');$('game').classList.remove('hide');
+  ref=prev=dot=null;stable=0;say('');render();camera();
+};
+$('quit').onclick=()=>{$('game').classList.add('hide');$('setup').classList.remove('hide');darts=[]};
+
+function keys(){
+  $('mults').innerHTML=['Simple','Double','Triple'].map((t,i)=>`<button data-m="${i+1}" class="${mult==i+1?'sel':''}">${t}</button>`).join('');
+}
+$('mults').onclick=e=>{if(e.target.dataset.m){mult=+e.target.dataset.m;keys()}};
+$('keys').innerHTML=[...Array(20).keys()].map(i=>`<button data-n="${i+1}">${i+1}</button>`).join('')+'<button data-n="25">Bull</button><button data-n="0">Raté</button>';
+$('keys').onclick=e=>{const n=e.target.dataset.n;if(n===undefined)return;add(+n,+n==25?Math.min(mult,2):+n?mult:1);mult=1;keys()};
+keys();
+
+/* ---------- Caméra ---------- */
+const v=$('v'),c=$('c'),x=c.getContext('2d');
+const work=document.createElement('canvas'),w=work.getContext('2d',{willReadFrequently:true});
+let toBoard,toImg,mask,pts=null,prev,ref,stable=0,timer,dot;
+async function camera(){
+  if(timer)return;
+  try{
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:1280}});
+    await v.play();
+    c.width=work.width=640;c.height=work.height=Math.round(640*v.videoHeight/v.videoWidth);
+    timer=setInterval(tick,150);
+    navigator.wakeLock?.request('screen').catch(()=>{});
+    if(!toBoard)calibrate();
+  }catch(e){say('Caméra indisponible. Autorisez-la, ou saisissez les points à la main.')}
+}
+const STEPS=['20 (en haut)','6 (à droite)','3 (en bas)','11 (à gauche)'];
+function calibrate(){pts=[];toBoard=null;draw();say('Touchez le bord extérieur de l’anneau des doubles, au milieu du '+STEPS[0])}
+$('cal').onclick=calibrate;
+function homography(a,b){
+  const M=[];
+  a.forEach(([X,Y],i)=>{const[u,q]=b[i];M.push([X,Y,1,0,0,0,-u*X,-u*Y,u],[0,0,0,X,Y,1,-q*X,-q*Y,q])});
+  for(let i=0;i<8;i++){
+    let p=i;for(let r=i+1;r<8;r++)if(Math.abs(M[r][i])>Math.abs(M[p][i]))p=r;
+    [M[i],M[p]]=[M[p],M[i]];
+    for(let r=0;r<8;r++)if(r!=i){const f=M[r][i]/M[i][i];for(let k=i;k<9;k++)M[r][k]-=f*M[i][k]}
+  }
+  const h=M.map((r,i)=>r[8]/r[i]);
+  return(X,Y)=>{const d=h[6]*X+h[7]*Y+1;return[(h[0]*X+h[1]*Y+h[2])/d,(h[3]*X+h[4]*Y+h[5])/d]};
+}
+c.onclick=e=>{
+  if(!pts)return;
+  const r=c.getBoundingClientRect();
+  pts.push([(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]);
+  if(pts.length<4){draw();return say('Puis le '+STEPS[pts.length])}
+  const mm=[[0,-170],[170,0],[0,170],[-170,0]];
+  toBoard=homography(pts,mm);toImg=homography(mm,pts);pts=null;
+  mask=new Uint8Array(c.width*c.height);
+  for(let i=0;i<mask.length;i++){const[a,b]=toBoard(i%c.width,i/c.width|0);mask[i]=Math.hypot(a,b)<250}
+  ref=prev=null;stable=0;draw();say('Vérifiez que les cercles verts suivent la cible. Retirez les mains.');
+};
+function draw(){
+  x.clearRect(0,0,c.width,c.height);x.strokeStyle=x.fillStyle='#3f8';x.lineWidth=2;
+  (pts||[]).forEach(p=>x.fillRect(p[0]-4,p[1]-4,8,8));
+  if(toBoard)for(const R of[170,162,107,99,16]){
+    x.beginPath();for(let a=0;a<=64;a++){const t=a/32*Math.PI;x.lineTo(...toImg(R*Math.cos(t),R*Math.sin(t)))}x.stroke();
+  }
+  if(dot){x.fillStyle='#ff0';x.beginPath();x.arc(...dot,6,0,7);x.fill()}
+}
+function score([X,Y]){
+  const r=Math.hypot(X,Y);
+  if(r<=6.35)return[25,2];if(r<=15.9)return[25,1];if(r>170)return[0,1];
+  const a=(Math.atan2(X,-Y)*180/Math.PI+369)%360;
+  return[ORDER[a/18|0],r>=162?2:r>=99&&r<=107?3:1];
+}
+function tick(){
+  if(!toBoard||over)return;
+  w.drawImage(v,0,0,c.width,c.height);
+  const d=w.getImageData(0,0,c.width,c.height).data,g=new Uint8Array(mask.length);
+  for(let i=0;i<g.length;i++)g[i]=(d[4*i]*3+d[4*i+1]*6+d[4*i+2])/10;
+  let moved=0;
+  if(prev)for(let i=0;i<g.length;i++)if(mask[i]&&Math.abs(g[i]-prev[i])>30)moved++;
+  stable=!prev||moved>40?0:stable+1;prev=g;
+  if(stable!=4)return;
+  if(!ref){ref=g;dot=null;draw();return}
+  const P=[];
+  for(let i=0;i<g.length;i++)if(mask[i]&&Math.abs(g[i]-ref[i])>35)P.push([i%c.width,i/c.width|0]);
+  ref=g;
+  if(P.length<80||P.length>7000||darts.length>2)return; // bruit, ou main devant la cible
+  dot=tip(P);draw();
+  const[n,m]=score(toBoard(...dot));
+  say('Détecté : '+label({n,m}));add(n,m);
+}
+function tip(P){ // axe de la fléchette, puis extrémité la plus fine = la pointe
+  let cx=0,cy=0,a=0,b=0,q=0;
+  for(const[X,Y]of P){cx+=X/P.length;cy+=Y/P.length}
+  for(const[X,Y]of P){a+=(X-cx)**2;b+=(Y-cy)**2;q+=(X-cx)*(Y-cy)}
+  const t=Math.atan2(2*q,a-b)/2,ux=Math.cos(t),uy=Math.sin(t);
+  const L=P.map(([X,Y])=>[(X-cx)*ux+(Y-cy)*uy,Math.abs((Y-cy)*ux-(X-cx)*uy),X,Y]).sort((m,n)=>m[0]-n[0]);
+  const k=Math.ceil(L.length*.15),wid=S=>S.reduce((s,p)=>s+p[1],0)/S.length;
+  const E=wid(L.slice(0,k))<wid(L.slice(-k))?L.slice(0,6):L.slice(-6);
+  return[E.reduce((s,p)=>s+p[2],0)/E.length,E.reduce((s,p)=>s+p[3],0)/E.length];
+}
+</script>
+</body>
+</html>
