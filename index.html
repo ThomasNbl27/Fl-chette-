@@ -51,6 +51,8 @@ Joueur 2</textarea></label>
 <div id="cam"><video id="v" playsinline muted></video><canvas id="c"></canvas></div>
 <div id="fin" aria-live="polite"></div>
 <p id="msg" role="status"></p>
+<p id="etat"></p>
+<label>Sensibilité de détection <input type="range" id="sens" min="10" max="42" value="30" style="width:100%"></label>
 <button id="cal">Régler la cible</button>
 </div>
 <div>
@@ -169,7 +171,7 @@ async function camera(){
   try{
     v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:1280}});
     await v.play();
-    c.width=work.width=640;c.height=work.height=Math.round(640*v.videoHeight/v.videoWidth);
+    c.width=work.width=960;c.height=work.height=Math.round(960*v.videoHeight/v.videoWidth);
     timer=setInterval(tick,150);
     navigator.wakeLock?.request('screen').catch(()=>{});
     if(!toBoard)calibrate();
@@ -214,24 +216,51 @@ function score([X,Y]){
   const a=(Math.atan2(X,-Y)*180/Math.PI+369)%360;
   return[ORDER[a/18|0],r>=162?2:r>=99&&r<=107?3:1];
 }
+// écart couleur (rouge/vert/noir ont presque la même luminosité en gris)
+function changed(a,b,seuil){
+  const out=[];
+  for(let i=0,j=0;i<mask.length;i++,j+=4)
+    if(mask[i]&&(Math.abs(a[j]-b[j])>seuil||Math.abs(a[j+1]-b[j+1])>seuil||Math.abs(a[j+2]-b[j+2])>seuil))out.push(i);
+  return out;
+}
+function biggest(list){ // plus grande tache, en tolérant de petits trous ; élimine le bruit
+  const W=c.width,left=new Set(list);let best=[];
+  for(const start of list){
+    if(!left.delete(start))continue;
+    const q=[start];
+    for(let k=0;k<q.length;k++)for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){
+      const n=q[k]+dy*W+dx;if(left.delete(n))q.push(n);
+    }
+    if(q.length>best.length)best=q;
+  }
+  return best;
+}
 function tick(){
   if(!toBoard||over)return;
   w.drawImage(v,0,0,c.width,c.height);
-  const d=w.getImageData(0,0,c.width,c.height).data,g=new Uint8Array(mask.length);
-  for(let i=0;i<g.length;i++)g[i]=(d[4*i]*3+d[4*i+1]*6+d[4*i+2])/10;
-  let moved=0;
-  if(prev)for(let i=0;i<g.length;i++)if(mask[i]&&Math.abs(g[i]-prev[i])>30)moved++;
-  stable=!prev||moved>40?0:stable+1;prev=g;
-  if(stable!=4)return;
-  if(!ref){ref=g;dot=null;draw();return}
-  const P=[];
-  for(let i=0;i<g.length;i++)if(mask[i]&&Math.abs(g[i]-ref[i])>35)P.push([i%c.width,i/c.width|0]);
-  ref=g;
-  if(P.length<80||P.length>7000||darts.length>2)return; // bruit, ou main devant la cible
-  dot=tip(P);draw();
+  const d=w.getImageData(0,0,c.width,c.height).data,seuil=55-$('sens').value;
+  const moved=prev?changed(d,prev,seuil).length:1e9;
+  prev=d;
+  if(moved>150){stable=0;return state('Mouvement…')}
+  if(++stable<3)return;
+  if(!ref){ref=d;dot=null;draw();return state('Prête : lancez')}
+  if(darts.length>2)return state('3 fléchettes comptées');
+  const diff=changed(d,ref,seuil);
+  if(diff.length>mask.length*.05){ // main devant la cible ou lumière qui change
+    if(stable>25)ref=d;
+    return state('Grand changement : dégagez la cible');
+  }
+  const P=biggest(diff);
+  if(P.length<60){
+    if(P.length<15)ref=d; // on suit les petites variations de lumière
+    return state('Prête : lancez');
+  }
+  ref=d;
+  dot=tip(P.map(i=>[i%c.width,i/c.width|0]));draw();
   const[n,m]=score(toBoard(...dot));
   say('Détecté : '+label({n,m}));add(n,m);
 }
+const state=t=>$('etat').textContent=t;
 function tip(P){ // axe de la fléchette, puis extrémité la plus fine = la pointe
   let cx=0,cy=0,a=0,b=0,q=0;
   for(const[X,Y]of P){cx+=X/P.length;cy+=Y/P.length}
