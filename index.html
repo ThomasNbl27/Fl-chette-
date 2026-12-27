@@ -19,7 +19,7 @@ textarea,select{width:100%;margin:4px 0 12px}
 @media(orientation:landscape){#game{grid-template-columns:1.2fr 1fr;align-items:start}}
 #cam{position:relative;background:#000;min-height:120px}
 video,canvas{display:block;width:100%}
-canvas{touch-action:none;position:absolute;top:0;left:0;height:100%}
+canvas{position:absolute;top:0;left:0;height:100%}
 .p{display:flex;justify-content:space-between;align-items:center;background:var(--card);padding:6px 12px;margin-bottom:6px;border-left:8px solid var(--line)}
 .p.on{border-color:var(--red)}
 .p b{font-size:2.4rem;font-variant-numeric:tabular-nums}
@@ -56,7 +56,7 @@ Joueur 2</textarea></label>
 <label>Tablette placée par rapport à la cible<select id="side">
 <option value="0,1">En dessous</option><option value="0,-1">Au-dessus</option>
 <option value="-1,0">À gauche</option><option value="1,0">À droite</option></select></label>
-<button id="cal">Régler la cible</button>
+<button id="cal">Régler la cible</button> <button id="zoom">Agrandir l’image</button> <button id="fix">Corriger sur l’image</button>
 </div>
 <div>
 <div id="board"></div>
@@ -177,7 +177,7 @@ async function camera(){
     c.width=work.width=960;c.height=work.height=Math.round(960*v.videoHeight/v.videoWidth);
     timer=setInterval(tick,150);
     navigator.wakeLock?.request('screen').catch(()=>{});
-    if(!toBoard)calibrate();
+    if(!toBoard)calibrate();else draw();
   }catch(e){say('Caméra indisponible. Autorisez-la, ou saisissez les points à la main.')}
 }
 const STEPS=['20 et 1 (en haut)','6 et 10 (à droite)','3 et 19 (en bas)','11 et 14 (à gauche)'];
@@ -204,7 +204,7 @@ function loupe(e){
 c.onpointerdown=c.onpointermove=loupe;
 c.onpointerup=e=>{
   if(!pts){ // toucher la vraie pointe corrige la dernière fléchette
-    if(toBoard&&darts.length){dot=pos(e);const[n,m]=score(toBoard(...dot));darts[darts.length-1]={n,m};say('Corrigé : '+label({n,m}));draw();render()}
+    if(fix&&darts.length){fix=false;dot=pos(e);const[n,m]=score(toBoard(...dot));darts[darts.length-1]={n,m};say('Corrigé : '+label({n,m}));draw();render()}
     return;
   }
   pts.push(pos(e));
@@ -215,7 +215,13 @@ c.onpointerup=e=>{
   for(let i=0;i<mask.length;i++){const[a,b]=toBoard(i%c.width,i/c.width|0);mask[i]=Math.hypot(a,b)<250}
   ref=prev=null;stable=0;draw();say('Vérifiez que les cercles verts suivent la cible. Retirez les mains.');
 };
+let fix=false,big=false;
+$('zoom').onclick=()=>{big=!big;$('zoom').textContent=big?'Réduire l’image':'Agrandir l’image';draw()};
+$('fix').onclick=()=>{if(!toBoard||!darts.length)return say('Aucune fléchette à corriger.');fix=true;draw();say('Touchez la vraie pointe de la dernière fléchette.')};
 function draw(){
+  const h=pts||fix||big?80:55; // hauteur maximale de l’image, en % de l’écran
+  $('cam').style.maxWidth=h*c.width/c.height+'vh';$('cam').style.margin='0 auto';
+  c.style.touchAction=pts||fix?'none':'auto'; // sinon le doigt fait défiler la page
   x.clearRect(0,0,c.width,c.height);x.strokeStyle=x.fillStyle='#3f8';x.lineWidth=2;
   (pts||[]).forEach(p=>x.fillRect(p[0]-4,p[1]-4,8,8));
   if(toBoard)for(const R of[170,162,107,99,16]){
